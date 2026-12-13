@@ -1,0 +1,90 @@
+name: Android APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Web dosyalarını hazırla
+        run: |
+          mkdir -p www
+          cp -r index.html manifest.webmanifest fonts icons www/
+
+      - name: Capacitor projesi
+        run: |
+          npm init -y > /dev/null
+          npm install @capacitor/core@6.2.4 @capacitor/cli@6.2.4 @capacitor/android@6.2.4 @capacitor/filesystem@6.0.4 @capacitor/share@6.0.4 @capacitor-community/keep-awake@5.0.1
+          npx cap init "PRO Vid" "com.personalist34.provid" --web-dir www
+          npx cap add android
+          npx cap sync android
+
+      - name: Simge, sürüm, ekran ve kamera izinleri
+        run: |
+          RES=android/app/src/main/res
+          rm -rf $RES/mipmap-anydpi-v26
+          for d in mdpi hdpi xhdpi xxhdpi xxxhdpi; do
+            cp icons/icon-192.png $RES/mipmap-$d/ic_launcher.png
+            cp icons/icon-192.png $RES/mipmap-$d/ic_launcher_round.png
+          done
+          sed -i "s/versionCode 1/versionCode ${{ github.run_number }}/; s/versionName \"1.0\"/versionName \"4.${{ github.run_number }}\"/" android/app/build.gradle
+          MF=android/app/src/main/AndroidManifest.xml
+          sed -i 's/<activity/<activity android:screenOrientation="unspecified"/' $MF
+          sed -i 's#<application#<uses-permission android:name="android.permission.CAMERA" />\n    <uses-permission android:name="android.permission.RECORD_AUDIO" />\n    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />\n    <uses-feature android:name="android.hardware.camera" android:required="false" />\n    <uses-feature android:name="android.hardware.microphone" android:required="false" />\n    <application#' $MF
+          grep -n "permission\|feature" $MF
+
+      - name: Sabit imza anahtarı (güncellemeler üst üste kurulabilsin)
+        run: |
+          cat >> android/app/build.gradle <<'GRADLE'
+
+          android {
+              signingConfigs {
+                  debug {
+                      storeFile file("${rootDir}/../android-config/vid-debug.keystore")
+                      storePassword "android"
+                      keyAlias "androiddebugkey"
+                      keyPassword "android"
+                  }
+              }
+          }
+          GRADLE
+
+      - name: APK derle
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+          cp app/build/outputs/apk/debug/app-debug.apk ../Personalist-PRO-Vid.apk
+          cd .. && keytool -printcert -jarfile Personalist-PRO-Vid.apk | grep SHA256
+          keytool -printcert -jarfile Personalist-PRO-Vid.apk | grep -q "7D:07:27:7E:B7:E6:81:9C" || (echo "İmza beklenen anahtar değil" && exit 1)
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Personalist-PRO-Vid-apk
+          path: Personalist-PRO-Vid.apk
+
+      - name: Release olarak yayınla
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: apk-${{ github.run_number }}
+          name: PRO Vid APK ${{ github.run_number }}
+          body: Tablete indirip kurun. Tüm sürümler aynı imzayla derlenir; güncellemeler üst üste kurulur, kayıtlar korunur. İlk açılışta kamera ve mikrofon izni sorulur.
+          files: Personalist-PRO-Vid.apk
+          make_latest: true
