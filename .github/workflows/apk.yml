@@ -26,7 +26,7 @@ jobs:
       - name: Web dosyalarını hazırla
         run: |
           mkdir -p www
-          cp -r index.html manifest.webmanifest fonts icons www/
+          cp -r index.html manifest.webmanifest fonts icons js www/
 
       - name: Capacitor projesi
         run: |
@@ -44,7 +44,7 @@ jobs:
             cp icons/icon-192.png $RES/mipmap-$d/ic_launcher.png
             cp icons/icon-192.png $RES/mipmap-$d/ic_launcher_round.png
           done
-          sed -i "s/versionCode 1/versionCode ${{ github.run_number }}/; s/versionName \"1.0\"/versionName \"4.${{ github.run_number }}\"/" android/app/build.gradle
+          sed -i "s/versionCode 1/versionCode ${{ github.run_number }}/; s/versionName \"1.0\"/versionName \"5.${{ github.run_number }}\"/" android/app/build.gradle
           MF=android/app/src/main/AndroidManifest.xml
           sed -i 's/<activity/<activity android:screenOrientation="unspecified"/' $MF
           sed -i 's#<application#<uses-permission android:name="android.permission.CAMERA" />\n    <uses-permission android:name="android.permission.RECORD_AUDIO" />\n    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />\n    <uses-feature android:name="android.hardware.camera" android:required="false" />\n    <uses-feature android:name="android.hardware.microphone" android:required="false" />\n    <application#' $MF
