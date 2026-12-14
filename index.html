@@ -335,7 +335,7 @@ const BADGES=['','ON BALL','SCREENER','SHOOTER','HELP','POST','CUTTER'];
 /* ---------- veri ---------- */
 const KEY='pvid-v1';
 const DEF={match:{name:'',date:'',A:{name:'A Takımı',color:'#2f7cf6',roster:'4 Ahmet\n7 Can\n14 Emre\n23 Deniz\n28 Alperen'},B:{name:'B Takımı',color:'#e5484d',roster:'1 Taylor\n8 Osetkowski\n44 Parra'}},
-cats:['Post up','Pick & roll','Şut','Set play','Savunma','Hücum','Hata','İyi örnek'],pre:5,post:3,last:30,ovDur:5,partMin:10,fps:30,size:.22,
+wm:{on:true,pos:'tr',size:'m',handle:true},cats:['Post up','Pick & roll','Şut','Set play','Savunma','Hücum','Hata','İyi örnek'],pre:5,post:3,last:30,ovDur:5,partMin:10,fps:30,size:.22,
 sources:[],clips:[],ovs:[],keys:[],marks:[],folders:[],sel:{src:null}};
 let S=null;try{S=JSON.parse(localStorage.getItem(KEY))}catch(e){}
 if(!S||typeof S!=='object')S=structuredClone(DEF);
@@ -392,17 +392,20 @@ function togglePlay(){if(!cur)return;if(V.paused){if(tt>=dur-.05){tt=0;seek(0)}V
 V.addEventListener('play',()=>$('#playI').setAttribute('d','M6 4h4v16H6zM14 4h4v16h-4z'));
 V.addEventListener('pause',()=>{$('#playI').setAttribute('d','M7 4v16l13-8z');tt=V.currentTime;fcNeed(tt)});
 const fpsOf=()=>cur&&cur.fps||S.fps;
-function step(d){if(!cur)return;V.pause();const f=1/fpsOf();tt=clamp(Math.round(tt/f+d)*f,0,dur);if(!fcGet(tt))seek(tt);else{clearTimeout(stepT);stepT=setTimeout(()=>seek(tt),180)}fcNeed(tt)}
+function step(d){if(!cur)return;V.pause();const f=1/fpsOf();tt=clamp(Math.round(tt/f+d)*f,0,dur);sDir=Math.sign(d);if(!fcGet(tt))seek(tt);else{clearTimeout(stepT);stepT=setTimeout(()=>seek(tt),180)}fcNeed(tt)}
 let stepT;
 /* ---------- kare önbelleği (hassas sarma) ---------- */
 const CV=document.createElement('video');CV.muted=true;CV.playsInline=true;CV.preload='auto';
 let FC={src:null,a:0,b:0,fr:[],done:false},fcBusy=false,fcWant=null;const FCW=2.5;
 function fcGet(t){const fr=FC.fr;if(!cur||FC.src!==cur.id||!fr.length)return null;let lo=0,hi=fr.length-1;while(hi-lo>1){const m=(lo+hi)>>1;if(fr[m].t<=t)lo=m;else hi=m}
  const f=Math.abs(fr[lo].t-t)<=Math.abs(fr[hi].t-t)?fr[lo]:fr[hi];return Math.abs(f.t-t)<=1.05/fpsOf()?f:null}
-function fcNeed(t){if(!cur||!('requestVideoFrameCallback' in HTMLVideoElement.prototype))return;
- if(FC.src===cur.id&&t>=FC.a+.6&&t<=FC.b-.6&&(FC.done||fcBusy))return;fcWant={t,src:cur.id};if(!fcBusy)fcRun()}
+let sDir=0,lastSk=0;
+function fcNeed(t,dir=sDir){if(!cur||!('requestVideoFrameCallback' in HTMLVideoElement.prototype))return;
+ const ok=FC.src===cur.id&&(FC.done||fcBusy)&&(dir>0?t>=FC.a-.01&&FC.b-t>=1.5:dir<0?t<=FC.b+.01&&t-FC.a>=1.5:t>=FC.a+.6&&t<=FC.b-.6);
+ if(ok)return;fcWant={t,src:cur.id,dir};if(!fcBusy)fcRun()}
+function scrubSeek(){const n=performance.now();if(!fcGet(tt)&&n-lastSk>250){lastSk=n;seek(tt)}}
 async function fcRun(){while(fcWant){const w=fcWant;fcWant=null;fcBusy=true;try{await fcBuild(w)}catch(e){}fcBusy=false}}
-const FCMAX=360,CW=560;const cpool=[];
+const FCMAX=420,CW=560;const cpool=[];
 function newCv(w,h){const c=cpool.pop()||document.createElement('canvas');if(c.width!==w)c.width=w;if(c.height!==h)c.height=h;return c}
 function fcInsert(t,c){const fr=FC.fr;if(fr.some(f=>Math.abs(f.t-t)<.004)){cpool.push(c);return}let i=fr.length;while(i>0&&fr[i-1].t>t)i--;fr.splice(i,0,{t,c});
  while(fr.length>FCMAX){const far=Math.abs(fr[0].t-tt)>Math.abs(fr[fr.length-1].t-tt)?fr.shift():fr.pop();cpool.push(far.c)}}
@@ -442,7 +445,7 @@ async function wcBuild(s,d,a,b){const S_=d.smp,ts=d.ts,sh=d.shift,T=x=>x/ts-sh;
   if(dec.decodeQueueSize>24)await new Promise(r=>dec.addEventListener('dequeue',r,{once:true}))}
  try{await dec.flush()}catch(e){err=true}try{dec.close()}catch(e){}return!err}
 async function fcBuild(w){const s=cur;if(!s||s.id!==w.src||!V.paused)return;
- const a=Math.max(0,w.t-FCW),b=Math.min(dur||w.t+FCW,w.t+FCW);
+ const dB=w.dir<0?4:w.dir>0?1:FCW,dF=w.dir>0?4:w.dir<0?1:FCW,a=Math.max(0,w.t-dB),b=Math.min(dur||w.t+dF,w.t+dF);
  if(FC.src!==s.id)fcReset(s.id);FC.a=a;FC.b=b;FC.done=false;
  const d=await demux(s);if(d.ok&&cur===s&&!fcWant){const okc=await wcBuild(s,d,a,b).catch(()=>false);if(okc&&FC.src===s.id){FC.done=true;s.dec='hızlı';return}}
  const url=V.currentSrc||V.src;if(!url)return;
@@ -533,11 +536,20 @@ function drawOvs(c,g,t,src,ui){
 
 /* ---------- sahne çizimi ---------- */
 let pathDraft=null;
+const HOLD=document.createElement('canvas');let holdT=null,holdV=true;
+function nearestFr(t){const fr=FC.fr;if(!cur||FC.src!==cur.id||!fr.length)return null;let lo=0,hi=fr.length-1;while(hi-lo>1){const m=(lo+hi)>>1;if(fr[m].t<=t)lo=m;else hi=m}return Math.abs(fr[lo].t-t)<=Math.abs(fr[hi].t-t)?fr[lo]:fr[hi]}
+function holdFrom(f){if(HOLD.width!==f.c.width||HOLD.height!==f.c.height){HOLD.width=f.c.width;HOLD.height=f.c.height}HOLD.getContext('2d').drawImage(f.c,0,0);holdT=f.t;holdV=false}
+function pickFrame(){const F=1/fpsOf(),scrub=dragTL||shuttleV||V.seeking||pend!=null||(V.paused&&Math.abs(V.currentTime-tt)>.6*F);
+ if(!scrub){holdV=true;holdT=tt;return V}
+ const vExact=!V.seeking&&pend==null&&Math.abs(V.currentTime-tt)<=.6*F;if(vExact){holdV=true;holdT=tt;return V}
+ const f=nearestFr(tt);if(f&&Math.abs(f.t-tt)<=1.05*F){if(holdV||holdT!==f.t)holdFrom(f);return HOLD}
+ if(f&&Math.abs(f.t-tt)<=.5&&(holdT==null||Math.abs(f.t-tt)<Math.abs(holdT-tt))){holdFrom(f);return HOLD}
+ return holdV?V:HOLD}
 function drawStage(){
  const c=sc;c.setTransform(dpr,0,0,dpr,0,0);c.fillStyle='#0a0a0b';c.fillRect(0,0,W,H);
  if(!cur||!V.videoWidth)return;const g=geo(tt);
- const useC=dragTL||shuttleV||V.seeking||pend!=null||(V.paused&&Math.abs(V.currentTime-tt)>.6/fpsOf());const fr=useC?fcGet(tt):null;
- try{if(fr){const k=fr.c.width/g.vw;c.drawImage(fr.c,g.sx0*k,g.sy0*k,g.sw*k,g.sh*k,g.rx,g.ry,g.rw,g.rh)}else c.drawImage(V,g.sx0,g.sy0,g.sw,g.sh,g.rx,g.ry,g.rw,g.rh)}catch(e){}
+ const src=pickFrame(),k=src===V?1:src.width/g.vw;
+ try{c.drawImage(src,g.sx0*k,g.sy0*k,g.sw*k,g.sh*k,g.rx,g.ry,g.rw,g.rh)}catch(e){}
  c.save();c.beginPath();c.rect(g.rx,g.ry,g.rw,g.rh);c.clip();drawOvs(c,g,tt,cur.id,true);
  if(pathDraft&&pathDraft.length>1){c.strokeStyle='#ffb000';c.lineWidth=3;c.setLineDash([]);c.beginPath();pathDraft.forEach((p,i)=>{const[x,y]=toScr(g,p[0],p[1]);i?c.lineTo(x,y):c.moveTo(x,y)});c.stroke()}
  c.restore();
@@ -585,10 +597,10 @@ tl.addEventListener('pointermove',e=>{if(!tp.has(e.pointerId))return;tp.set(e.po
  if(tg.type==='pinch'&&tp.size>=2){const xs=[...tp.values()];pps=clamp(tg.p0*Math.abs(xs[0]-xs[1])/tg.d0,3,1500);return}
  if(tg.type==='drag'){if(Math.abs(e.clientX-tg.x0)>6)tg.moved=true;if(!tg.moved)return;const now=performance.now(),ddx=e.clientX-tg.lx,v=Math.abs(ddx)/Math.max(1,now-tg.lt);tg.lx=e.clientX;tg.lt=now;
   const fine=1/fpsOf()/7,spp=v<.12?Math.min(1/pps,fine):v<.5?1/pps:(1/pps)*(1+(v-.5)*2.5);tt=clamp(tt-ddx*spp,0,dur);
-  fcNeed(tt);if(!fcGet(tt))seek(tt)}});
+  if(ddx)sDir=ddx<0?1:-1;fcNeed(tt);scrubSeek()}});
 function tlUp(e){tp.delete(e.pointerId);if(tg&&tg.type==='drag'){clearTimeout(tg.lp);if(!tg.moved&&!tg.done&&e.type==='pointerup'){const h=tg.hit;
   if(h&&h.clip)selectClip(h.clip);else if(h&&h.key){tt=h.key.t;seek(tt)}else if(h&&h.kf){tt=h.kf[0];seek(tt);fcNeed(tt);setTimeout(renderInsp,30)}else if(h&&h.ov)selectOv(h.ov);else{tt=clamp(tt+(tg.x-TW/2)/pps,0,dur);seek(tt)}}}
- if(!tp.size){if(dragTL){seek(tt);fcNeed(tt)}tg=null;dragTL=false}}
+ if(!tp.size){if(dragTL){seek(tt);fcNeed(tt)}tg=null;dragTL=false;sDir=0}}
 tl.addEventListener('pointerup',tlUp);tl.addEventListener('pointercancel',tlUp);
 tl.addEventListener('wheel',e=>{if(!cur)return;e.preventDefault();if(Math.abs(e.deltaY)>Math.abs(e.deltaX))pps=clamp(pps*Math.exp(-e.deltaY*.0015),3,1500);else{V.pause();tt=clamp(tt+e.deltaX/pps,0,dur);seek(tt)}},{passive:false});
 
@@ -977,6 +989,9 @@ function drawCard(c,w,h,o,p,outro){c.fillStyle='#0b0b0d';c.fillRect(0,0,w,h);con
  const ty=y+s*1.12;if(!outro){c.fillStyle='#f2f2f0';const TT=o.title.toLocaleUpperCase('tr');fitFont(c,TT,w*.88,Math.round(Math.min(w,h)*.085));c.fillText(TT,w/2,ty);
   if(o.sub){c.fillStyle='#ffb000';fitFont(c,o.sub,w*.84,Math.round(Math.min(w,h)*.04),700);c.fillText(o.sub,w/2,ty+Math.min(w,h)*.07)}}
  c.fillStyle='#9a9ca3';c.font=`800 ${Math.round(Math.min(w,h)*.028)}px Archivo,sans-serif`;c.fillText('PERSONALIST PRO VID',w/2,h-Math.min(w,h)*.06);c.globalAlpha=1;c.textAlign='left'}
+function drawWM(c,w,h,vert){const W_=S.wm;if(!W_.on||!logoImg.naturalWidth)return;const m=Math.min(w,h),sz=m*({s:.075,m:.105,l:.14}[W_.size]||.105),lw=sz*logoImg.naturalWidth/logoImg.naturalHeight;
+ const top=vert?h*.075:m*.04,bot=vert?h*.2:m*.05,side=m*.04,hh=W_.handle?sz*.26:0,x=W_.pos[1]==='l'?side:w-side-lw,y=W_.pos[0]==='t'?top:h-bot-sz-hh;
+ c.save();c.globalAlpha=.68;c.drawImage(logoImg,x,y,lw,sz);if(W_.handle){c.font=`800 ${Math.round(sz*.2)}px Archivo,sans-serif`;c.textAlign='center';c.textBaseline='top';c.fillStyle='#fff';c.shadowColor='rgba(0,0,0,.7)';c.shadowBlur=4;c.fillText('@personalist34',x+lw/2,y+sz+sz*.05)}c.restore()}
 function openEdit(list0){if(!list0.length)return toast('Bu dosyada klip yok');
  let list=list0.slice(),fmtSel='9:16',q=720,touched=false;
  const dsum=()=>list.reduce((s,c)=>s+(c.tout-c.tin)/(c.speed||1),0);
@@ -990,6 +1005,8 @@ function openEdit(list0){if(!list0.length)return toast('Bu dosyada klip yok');
  <label class="ck"><input type="checkbox" id="eO" checked> Katmanlar (etiket, spot, yol, zoom)</label>
  <label class="ck"><input type="checkbox" id="eL" checked> Alt yazı (ALPEREN #28 · POST UP)</label>
  <label class="ck"><input type="checkbox" id="eA"> Orijinal ses</label>
+ <h4>Filigran</h4><div class="chs" id="eW">${[['off','Kapalı'],['tl','↖ Sol üst'],['tr','↗ Sağ üst'],['bl','↙ Sol alt'],['br','↘ Sağ alt']].map(([v,l])=>`<button data-wp="${v}" class="${(S.wm.on?S.wm.pos:'off')===v?'on':''}">${l}</button>`).join('')}<span style="width:8px"></span>${[['s','Küçük'],['m','Orta'],['l','Büyük']].map(([v,l])=>`<button data-ws="${v}" class="${S.wm.size===v?'on':''}">${l}</button>`).join('')}</div>
+ <label class="ck"><input type="checkbox" id="eH" ${S.wm.handle?'checked':''}> Altına @personalist34 yaz</label>
  <p class="mu" style="font-size:13px">Video oynatılarak hazırlanır; süresi edit süresi kadardır. Bu sırada ekranı kapatma.</p>
  <div id="eP" hidden><div class="pb"><i id="ePb"></i></div><p class="mu" id="ePt" style="margin-top:6px"></p></div>
  <div id="eR"></div>
@@ -1004,13 +1021,16 @@ function openEdit(list0){if(!list0.length)return toast('Bu dosyada klip yok');
   lst.addEventListener('pointerup',end);lst.addEventListener('pointercancel',end);
   card.addEventListener('click',async e=>{const f=e.target.closest('[data-f]'),qq=e.target.closest('[data-q]'),a=e.target.closest('[data-a]'),so=e.target.closest('[data-so]'),er=e.target.closest('.er'),cl=er&&list.find(c=>c.id===er.dataset.c);
    if(f){fmtSel=f.dataset.f;card.querySelectorAll('[data-f]').forEach(x=>x.classList.toggle('on',x===f))}
+   const wp=e.target.closest('[data-wp]'),ws=e.target.closest('[data-ws]');
+   if(wp){S.wm.on=wp.dataset.wp!=='off';if(S.wm.on)S.wm.pos=wp.dataset.wp;save();card.querySelectorAll('[data-wp]').forEach(x=>x.classList.toggle('on',x===wp))}
+   if(ws){S.wm.size=ws.dataset.ws;save();card.querySelectorAll('[data-ws]').forEach(x=>x.classList.toggle('on',x===ws))}
    if(qq){q=+qq.dataset.q;card.querySelectorAll('[data-q]').forEach(x=>x.classList.toggle('on',x===qq))}
    if(so){const ix=id=>S.sources.findIndex(s=>s.id===id),k=so.dataset.so;
     if(k==='t')list.sort((a,b)=>ix(a.src)-ix(b.src)||a.tin-b.tin);if(k==='s')list.sort((a,b)=>(b.stars||0)-(a.stars||0));if(k==='c')list.sort((a,b)=>(a.cat||'').localeCompare(b.cat||'','tr'));if(k==='r')list.reverse();draw()}
    if(cl&&e.target.closest('[data-es]')){snap();cl.speed=cl.speed===1||!cl.speed?.5:cl.speed===.5?.25:1;save();draw()}
    if(cl&&e.target.closest('[data-ex]')){list=list.filter(c=>c!==cl);draw()}
    if(!a)return;if(a.dataset.a==='c'){if(job)job.stop=true;closeSheet();return}
-   if(a.dataset.a==='go'){if(!list.length)return toast('Listede klip yok');a.disabled=true;$('#eP').hidden=false;const o={title:tI.value.trim()||'PERSONALIST',sub:$('#eS').value.trim(),fmt:fmtSel,q,ov:$('#eO').checked,lt:$('#eL').checked,au:$('#eA').checked};
+   if(a.dataset.a==='go'){if(!list.length)return toast('Listede klip yok');a.disabled=true;$('#eP').hidden=false;S.wm.handle=$('#eH').checked;save();const o={title:tI.value.trim()||'PERSONALIST',sub:$('#eS').value.trim(),fmt:fmtSel,q,ov:$('#eO').checked,lt:$('#eL').checked,au:$('#eA').checked};
     const blob=await renderEdit(list,o,(p,m)=>{$('#ePb').style.width=Math.round(p*100)+'%';$('#ePt').textContent=m});
     if(!blob){a.disabled=false;return}const ext=blob.type.includes('mp4')?'mp4':'webm',name=safeName(o.title)+'.'+ext,u=URL.createObjectURL(blob);
     $('#eR').innerHTML=`<video src="${u}" controls playsinline></video><p class="mu">${ext.toUpperCase()} · ${codecName(blob.type)||(ext==='mp4'?'H.264':'VP9')} · ${(blob.size/1048576).toFixed(1)} MB</p>`;$('#eB').innerHTML=`<button data-a="c">Kapat</button><button data-a="sv" class="pri">Cihaza kaydet (.${ext})</button>`;
@@ -1040,6 +1060,7 @@ async function renderEdit(list,o,prog){
    if(o.ov)drawOvs(c,g,t,cl.src,false);
    if(o.lt&&sub){const fs=Math.round(Math.min(ow,oh)*.04),pad=fs*.7;c.font=`900 ${fs}px Archivo,sans-serif`;const tw=c.measureText(sub).width;const x=Math.round(ow*.05),y=oh-Math.round(oh*(aw<ah?.12:.1));
     c.fillStyle='rgba(10,10,12,.82)';rr(c,x,y-fs*1.5,tw+pad*2+fs*.4,fs*2,fs*.35);c.fill();c.fillStyle=lcol;c.fillRect(x,y-fs*1.5,fs*.4,fs*2);c.fillStyle='#fff';c.textBaseline='middle';c.fillText(sub,x+fs*.4+pad,y-fs*.5)}
+   drawWM(c,ow,oh,aw<ah);
    const pr=(t-cl.tin)/(cl.speed||1);prog((done+pr)/total,`Klip ${i+1}/${list.length}`);requestAnimationFrame(f)};f()});
   done+=(cl.tout-cl.tin)/(cl.speed||1)}
  await hold(1.6,p=>drawCard(c,ow,oh,o,p,true));
@@ -1058,7 +1079,7 @@ const ro=new ResizeObserver(sizeAll);ro.observe($('#sw'));ro.observe(tl);
 function refreshAll(){renderSources();renderTray();renderChips();renderInsp();$('#empty').hidden=!!cur;if(mode==='zoom')renderZbar();if(viewOn==='files')renderFiles()}
 let lastF=performance.now();
 function loop(now){const dt=Math.min(.1,(now-lastF)/1000);lastF=now;
- if(cur){if(shuttleV){tt=clamp(tt+shuttleV*dt,0,dur);fcNeed(tt);if(!fcGet(tt))seek(tt)}else if(!dragTL&&!V.paused){tt=V.currentTime;if(loopOn&&selClip&&selClip.src===cur.id&&(tt>=selClip.tout||tt<selClip.tin-.5)){tt=selClip.tin;V.currentTime=tt}}}
+ if(cur){if(shuttleV){tt=clamp(tt+shuttleV*dt,0,dur);sDir=Math.sign(shuttleV);fcNeed(tt);scrubSeek()}else if(!dragTL&&!V.paused){tt=V.currentTime;if(loopOn&&selClip&&selClip.src===cur.id&&(tt>=selClip.tout||tt<selClip.tin-.5)){tt=selClip.tin;V.currentTime=tt}}}
  if(viewOn==='work'){drawStage();drawTL();if(selOv){const kb=$('#insp .kf b');if(kb){const K=kfs(selOv),ki=K.findIndex(p=>Math.abs(p[0]-tt)<=.5/fpsOf()),tx_=ki>=0?'◆ '+(ki+1)+' / '+K.length:'◇ '+K.length+' nokta';if(kb.textContent!==tx_){kb.textContent=tx_;const ka=$('#insp [data-a=ka]'),kd=$('#insp [data-a=kd]');ka&&ka.classList.toggle('on',ki<0);kd&&(kd.disabled=ki<0)}}}$('#tm').textContent=fmt(tt,2)+' / '+fmt(dur,0)+'  ·  kare '+Math.round(tt*fpsOf())}if(viewOn==='files')pvTick();if(rec)updRec();requestAnimationFrame(loop)}
 $('#lastBtn').textContent=`Son ${S.last} sn`;document.body.classList.add('vw');
 refreshAll();sizeAll();requestAnimationFrame(loop);
